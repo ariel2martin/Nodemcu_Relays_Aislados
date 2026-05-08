@@ -13,7 +13,7 @@
 
 // el reloj se muestra con un efecto de barrido, evité usar delay() porque atrapa al procesador del esp8266, en su lugar uso contadores como variables globales que se incrementan en cada LOOP
 
-// para que littlefs encuentre los archivos, ponerlos en una carpeta data y subirlos al dispositivo en forma independiente con pio run --target uploadfs
+// para que littlefs encuentre los archivos, ponerlos en una carpeta data y subirlos al dispositivo en forma independiente con pio run --target uploadfs o con el menu Upload Filesystem Image dentro de la extension Platformio
 
 // pins del ESP8266 donde se conectan los relays
 const int relayA = 13;
@@ -45,6 +45,13 @@ bool modoAP = false;
 /// #include <NTPClock.h> // en el archivo NTPClock.cpp hay que cambiar por NTPClient timeClient(ntpUDP, "0.ar.pool.ntp.org",  (-3 * 3600), 60000);
 // pins del ESP8266 (Digital Pins)
 /// NTPClock &ntpclock = NTPClock::getInstance();
+
+#include <WiFiUdp.h>
+#include <NTPClient.h>
+WiFiUDP ntpUDP;
+NTPClient timeClient(ntpUDP, "0.ar.pool.ntp.org", -3 * 3600, 60000);
+unsigned long ultimaActualizacionNTP = 0;
+#define INTERVALO_NTP 3600000UL
 
 #include <TM1637Display.h>
 #define CLK D6
@@ -424,6 +431,11 @@ void conectarse()
 {
   WiFi.setPhyMode(WIFI_PHY_MODE_11N);
   WiFi.mode(WIFI_STA);
+  WiFi.config(
+      IPAddress(192, 168, 1, 99),
+      IPAddress(192, 168, 1, 1),
+      IPAddress(255, 255, 255, 0),
+      IPAddress(8, 8, 8, 8));
   WiFi.begin(sta_ssid, sta_password);
 
   Serial.printf("Intentando conectar a '%s'...\n", sta_ssid);
@@ -440,6 +452,11 @@ void conectarse()
   {
     Serial.printf("\nConectado! IP: %s\n", WiFi.localIP().toString().c_str());
     modoAP = false;
+    timeClient.begin();
+    if (timeClient.forceUpdate()) {
+      setTime(timeClient.getEpochTime());
+      Serial.printf("Hora NTP sincronizada: %02d:%02d\n", hour(), minute());
+    }
   }
   else
   {
@@ -479,6 +496,12 @@ void loop()
   if (modoAP)
     dnsServer.processNextRequest();
   server.handleClient();
+
+  if (!modoAP && millis() - ultimaActualizacionNTP >= INTERVALO_NTP) {
+    ultimaActualizacionNTP = millis();
+    if (timeClient.update())
+      setTime(timeClient.getEpochTime());
+  }
 
   if (barrido_en_proceso == 1)
   {
